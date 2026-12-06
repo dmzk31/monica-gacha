@@ -2,17 +2,45 @@
 'use strict';
 const $=id=>document.getElementById(id), config=window.GACHA_CONFIG||{}, stage=$('stage'), dialog=$('reveal'), spin=$('spin'), knob=$('knob'), open=$('open');
 const sample=['願你今天充滿喜樂與平安。','願每一天都有新的恩典。','願你所走的每一步都有祝福。','願你的心被溫柔與盼望充滿。'];
-const palette=[['#e67e93','#9e3657','#ffd4d9'],['#5abbb0','#176e73','#c5f2de'],['#edb653','#b37627','#ffe7ac'],['#a88cdb','#6948a9','#e8d8ff'],['#75b7e8','#326ba7','#d5eeff']];
+// Each capsule has a pale upper shell and a saturated lower shell, with distinct lighting on both.
+const palette=[
+ ['#fff0f1','#ffd2d9','#eea2af','#e05b78','#a72c50','#751c3c'], // 珊瑚紅
+ ['#effff8','#c8f2e5','#91d8ce','#39ab9f','#13786f','#09524e'], // 翡翠綠
+ ['#fff9e9','#ffe9b7','#f6d18a','#e9ab3d','#ad681b','#80501a'], // 琥珀金
+ ['#f7f0ff','#e2d2fa','#bfa4ea','#a077dc','#7045af','#4c2a82'], // 紫水晶
+ ['#effaff','#d3edff','#9ccded','#529ddd','#2868a7','#174577']  // 寶石藍
+];
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const inner=dialog.querySelector('.reveal-inner');
 function particles(){const host=$('burst');host.replaceChildren();if(reduced.matches)return;const colors=['#ffe5a4','#fff4d5','#f39ca6','#8de1c9','#bca7f7','#9ed7ff'];for(let i=0;i<40;i++){const a=2*Math.PI*i/40+(Math.random()-.5)*.24,r=70+Math.random()*105,star=i%5===0,el=document.createElement('i');el.className=star?'particle star':'particle';if(star)el.textContent='✦';el.style.cssText=`--x:${Math.cos(a)*r}px;--y:${Math.sin(a)*r}px;--rot:${Math.random()*540-270}deg;--size:${star?14+Math.random()*9:4+Math.random()*6}px;--color:${colors[i%colors.length]};--radius:${i%3===0?'1px':'50%'};--delay:${Math.random()*130}ms;`;host.appendChild(el);}}
-const wait=ms=>new Promise(r=>setTimeout(r,ms)); let state='idle', current='', lastColor=0;
+// A single vector capsule renderer, used by the machine, the falling ball and the opening animation.
+// Every instance gets unique gradient IDs; the same palette index and geometry are used in all three views.
+const machineBalls=[...stage.querySelectorAll('.machine-capsule')];
+function capsuleArt(host,index,id){
+ const [topLight,topMid,topShade,bottomLight,bottomMid,bottomShade]=palette[index];
+ host.dataset.palette=String(index);
+ host.innerHTML=`<defs>
+ <linearGradient id="${id}-top" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="${topLight}"/><stop offset=".53" stop-color="${topMid}"/><stop offset="1" stop-color="${topShade}"/></linearGradient>
+ <linearGradient id="${id}-bottom" x1="0%" y1="0%" x2="85%" y2="100%"><stop stop-color="${bottomLight}"/><stop offset=".68" stop-color="${bottomMid}"/><stop offset="1" stop-color="${bottomShade}"/></linearGradient>
+ <radialGradient id="${id}-gloss" cx="25%" cy="12%" r="90%"><stop stop-color="#fff" stop-opacity=".55"/><stop offset=".4" stop-color="#fff" stop-opacity=".05"/><stop offset=".72" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#23142e" stop-opacity=".22"/></radialGradient>
+ <linearGradient id="${id}-gold" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="#fff1c6"/><stop offset=".45" stop-color="#e9bd79"/><stop offset=".8" stop-color="#9e683a"/><stop offset="1" stop-color="#e9bd79"/></linearGradient></defs>
+ <g class="top-half"><path d="M3 90 A87 87 0 0 1 177 90Z" fill="url(#${id}-top)" stroke="#fff" stroke-opacity=".38" stroke-width="1.2"/><path d="M3 90 A87 87 0 0 1 177 90Z" fill="url(#${id}-gloss)"/><ellipse cx="48" cy="30" rx="25" ry="7" transform="rotate(-24 48 30)" fill="#fff" opacity=".43"/><path d="M137 42 Q140 53 151 56 Q140 59 137 70 Q134 59 123 56 Q134 53 137 42Z" fill="#fff1c6" stroke="#805663" stroke-opacity=".35" stroke-width=".6"/></g>
+ <g class="bottom-half"><path d="M3 90 A87 87 0 0 0 177 90Z" fill="url(#${id}-bottom)" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/><path d="M3 90 A87 87 0 0 0 177 90Z" fill="url(#${id}-gloss)" opacity=".32"/><path d="M15 103 A76 76 0 0 0 165 103" fill="none" stroke="#fff" stroke-opacity=".27" stroke-width="1.4"/></g>
+ <g class="seam"><rect x="1" y="85.5" width="178" height="9" rx="4.5" fill="url(#${id}-gold)" stroke="#9e683a" stroke-width=".5"/></g>`;
+}
+machineBalls.forEach((ball,i)=>capsuleArt(ball,Number(ball.dataset.palette),'machine-ball-'+i));
+function setDrawCapsule(index){
+ capsuleArt($('dropArt'),index,'drop-ball-art');
+ capsuleArt($('revealArt'),index,'reveal-ball-art');
+}
+setDrawCapsule(0);
+const wait=ms=>new Promise(r=>setTimeout(r,ms)); let state='idle', current='', selectedBall=null;
 const demo=!config.apiUrl&&config.demo===true;
 if(!config.apiUrl){$('mode').hidden=false;$('mode').textContent=demo?'試玩模式・目前顯示範例字條':'尚未設定正式字條服務';}
 function getBlessing(){if(demo)return Promise.resolve(sample[Math.floor(Math.random()*sample.length)]);if(!config.apiUrl)return Promise.reject(Error('尚未設定字條服務。'));let url;try{url=new URL(config.apiUrl);if(url.origin!=='https://script.google.com'||!/^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname))throw Error();}catch{return Promise.reject(Error('字條服務網址設定錯誤。'));}return new Promise((resolve,reject)=>{const callback='gacha_cb_'+crypto.getRandomValues(new Uint32Array(2)).join('_'), script=document.createElement('script');let done=false;let timer;const finish=(error,data)=>{if(done)return;done=true;clearTimeout(timer);script.remove();window[callback]=()=>{};setTimeout(()=>delete window[callback],60000);if(error)reject(error);else if(data&&data.ok===true&&typeof data.blessing==='string'&&data.blessing.trim())resolve(data.blessing);else reject(Error(data?.code==='EMPTY'?'祝福字條尚未新增，請稍後再試。':'暫時無法取得祝福，請稍後再試。'));};window[callback]=data=>finish(null,data);url.searchParams.set('callback',callback);url.searchParams.set('_',Date.now());script.src=url.href;script.onerror=()=>finish(Error('連線失敗，請檢查網路後再試。'));timer=setTimeout(()=>finish(Error('連線逾時，請再試一次。')),15000);document.head.appendChild(script);});}
 function busy(on){spin.disabled=on;knob.disabled=on;}
-function reset(){state='idle';current='';stage.classList.remove('spinning','dropping');$('capsule').classList.remove('opened');inner.classList.remove('revealed');$('burst').replaceChildren();$('note').hidden=true;$('actions').hidden=true;open.hidden=false;open.disabled=false;$('revealStatus').textContent='';$('blessing').textContent='';busy(false);$('status').textContent='轉動把手，遇見今天的祝福';}
-async function draw(){if(state!=='idle')return;state='spinning';busy(true);$('status').textContent='扭蛋正在翻滾…';stage.classList.add('spinning');const p=palette[Math.floor(Math.random()*palette.length)];lastColor=palette.indexOf(p);for(const el of [stage,dialog]){el.style.setProperty('--capsule',p[0]);el.style.setProperty('--dark',p[1]);el.style.setProperty('--light',p[2]);}const result=getBlessing().then(value=>({value}),error=>({error}));await wait(reduced.matches?50:1200);stage.classList.remove('spinning');stage.classList.add('dropping');$('status').textContent='你的扭蛋來了！';await wait(reduced.matches?50:1050);const r=await result;if(r.error){reset();$('status').textContent=r.error.message;return;}current=r.value;state='ready';dialog.showModal();open.focus();}
+function reset(){state='idle';current='';if(selectedBall){selectedBall.style.visibility='';selectedBall=null;}stage.classList.remove('spinning','dropping');$('capsule').classList.remove('opened');inner.classList.remove('revealed');$('burst').replaceChildren();$('note').hidden=true;$('actions').hidden=true;open.hidden=false;open.disabled=false;$('revealStatus').textContent='';$('blessing').textContent='';busy(false);$('status').textContent='轉動把手，遇見今天的祝福';}
+async function draw(){if(state!=='idle')return;state='spinning';busy(true);$('status').textContent='扭蛋正在翻滾…';stage.classList.add('spinning');const colorIndex=Math.floor(Math.random()*palette.length);setDrawCapsule(colorIndex);selectedBall=machineBalls.find(ball=>Number(ball.dataset.palette)===colorIndex);const result=getBlessing().then(value=>({value}),error=>({error}));await wait(reduced.matches?50:1200);stage.classList.remove('spinning');stage.classList.add('dropping');if(selectedBall)selectedBall.style.visibility='hidden';$('status').textContent='你的扭蛋來了！';await wait(reduced.matches?50:1050);const r=await result;if(r.error){reset();$('status').textContent=r.error.message;return;}current=r.value;state='ready';dialog.showModal();open.focus();}
 async function reveal(){if(state!=='ready')return;state='opening';open.disabled=true;$('capsule').classList.add('opened');$('revealStatus').textContent='一份小小的心意，正在綻放…';if(!reduced.matches){await wait(660);if(state!=='opening')return;particles();await wait(1190);}else{await wait(50);}if(state!=='opening')return;inner.classList.add('revealed');$('blessing').textContent=current;$('note').hidden=false;$('revealStatus').textContent='';open.hidden=true;$('actions').hidden=false;state='revealed';$('save').focus();}
 function close(){if(dialog.open)dialog.close();reset();spin.focus();}
 function wrap(ctx,text,maxWidth){const lines=[];for(const paragraph of text.split('\n')){let line='';for(const ch of paragraph){if(line&&ctx.measureText(line+ch).width>maxWidth){lines.push(line);line=ch;}else line+=ch;}lines.push(line);}return lines;}
